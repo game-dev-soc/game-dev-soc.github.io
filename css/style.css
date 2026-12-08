@@ -91,7 +91,8 @@ a:hover { color: #fff; }
   border-bottom: 2px solid rgba(255, 43, 214, .35);
   box-shadow: 0 6px 30px rgba(138, 43, 255, .25);
   backdrop-filter: blur(8px);
-  position: sticky; top: 0; z-index: 30;
+  position: sticky; top: 0; 
+  z-index: 100;
 }
 .brand { display: flex; align-items: center; gap: .6rem; text-decoration: none; color: var(--gold1); }
 .brand .crown { width: 42px; height: 30px; filter: drop-shadow(0 0 10px rgba(255, 210, 63, .6)); }
