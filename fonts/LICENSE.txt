@@ -1,0 +1,2 @@
+Fonts: Bungee, Lilita One, Permanent Marker, Rubik, JetBrains Mono.
+All licensed under the SIL Open Font License 1.1 (https://openfontlicense.org), packaged via Fontsource.
