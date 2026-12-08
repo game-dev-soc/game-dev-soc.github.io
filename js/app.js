@@ -145,10 +145,15 @@ function home() {
         <ul class="rules">
           <li><span><b>Teams of ${esc(EV.maxTeam || 5)} max</b> — solo is fine too.</span></li>
           <li><span><b>Build a game</b> inspired by the prompt: <b>${esc(EV.prompt || 'KEY')}</b>.</span></li>
-          <li><span><b>Any engine!</b> Roblox, Unity, Godot, Scratch, HTML/JS, GameMaker…</span></li>
+          <li><span><b>Any engine can be used!</b> Roblox, Unity, Godot, Scratch, HTML/JS, GameMaker…</span></li>
           <li><span><b>Submit here</b> as a link (itch.io, Scratch, Roblox, website) or upload a web build / file.</span></li>
           <li><span>Web builds (HTML5 / WebGL), itch.io and Scratch games <b>play right in the browser</b>.</span></li>
         </ul>
+        <div class="msg info mt">
+          <b style="color:var(--gold1)">AI is allowed and welcomed</b>, but it <b><i>must be disclosed</i></b>.
+          There will be prizes for <b>best use of AI</b> and for <b>best no-AI project</b>.
+          Projects with significant AI usage that do not disclose it will be removed. <i>We can tell.</i>
+        </div>
       </div>
       <div class="panel countdown-wrap">
         <div class="when">📅 Running over Christmas!</div>
