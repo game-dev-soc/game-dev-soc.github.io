@@ -92,7 +92,6 @@ a:hover { color: #fff; }
   box-shadow: 0 6px 30px rgba(138, 43, 255, .25);
   backdrop-filter: blur(8px);
   position: sticky; top: 0;
-  z-index: 100;
 }
 .brand { display: flex; align-items: center; gap: .6rem; text-decoration: none; color: var(--gold1); }
 .brand .crown { width: 42px; height: 30px; filter: drop-shadow(0 0 10px rgba(255, 210, 63, .6)); }
@@ -439,6 +438,24 @@ table.admin tr.hidden-row td { opacity: .55; }
 .meter .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--green), var(--gold1), var(--red)); background-size: 300% 100%; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .8rem; }
 
+/* ---------------- message board ---------------- */
+.board-wrap { max-width: 820px; margin: 0 auto; display: grid; gap: .9rem; }
+.composer { display: grid; gap: .7rem; }
+.composer textarea { min-height: 90px; }
+.post { padding: .9rem 1.1rem; border-radius: 16px; background: var(--panel2); border: 2px solid rgba(177, 77, 255, .4); box-shadow: 0 8px 20px rgba(0, 0, 0, .3); }
+.post header { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .45rem; }
+.post .when { font-size: .85rem; color: var(--muted); }
+.post .pin { font-family: var(--chunky); font-size: .9rem; color: var(--gold1); }
+.post.org { border-color: var(--gold1); box-shadow: 0 0 0 2px var(--ink), 0 0 24px rgba(255, 210, 63, .3); }
+.post.pinned { background: linear-gradient(180deg, rgba(255, 210, 63, .14), rgba(44, 10, 96, .92)); }
+.post.is-hidden { opacity: .5; }
+.team-badge { display: inline-block; font-family: var(--chunky); font-size: 1rem; letter-spacing: .02em; padding: .12rem .65rem; border-radius: 8px; color: var(--ink); background: hsl(var(--h, 300) 95% 72%); border: 2px solid var(--ink); box-shadow: 0 2px 0 var(--ink); }
+.team-badge.org { background: var(--gold-grad); }
+.link-btn { font: inherit; font-size: .85rem; color: var(--cyan); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.link-btn:hover { color: #fff; }
+.link-btn.danger { color: #ff7a8f; }
+#admin-msgs { display: grid; gap: .6rem; max-height: 560px; overflow-y: auto; padding-right: .3rem; }
+
 /* ---------------- misc ---------------- */
 .stack-gap { display: grid; gap: 1.2rem; }
 .center { text-align: center; }
@@ -458,7 +475,7 @@ table.admin tr.hidden-row td { opacity: .55; }
 #toast.err { background: linear-gradient(180deg, #ffd0d8, #ff5a74); color: #fff; text-shadow: 0 2px 0 var(--ink); }
 
 @media (max-width: 640px) {
-  .topbar { flex-direction: column; gap: .4rem; position: sticky; }
+  .topbar { flex-direction: column; gap: .4rem; position: relative; }
   .brand-text { font-size: 1.1rem; }
   .nav a { padding: .35rem .7rem; font-size: 1rem; }
   .sign .hat { width: 54px; right: -16px; top: -22px; }
