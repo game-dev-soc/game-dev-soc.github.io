@@ -92,6 +92,7 @@ a:hover { color: #fff; }
   box-shadow: 0 6px 30px rgba(138, 43, 255, .25);
   backdrop-filter: blur(8px);
   position: sticky; top: 0;
+  z-index: 100;
 }
 .brand { display: flex; align-items: center; gap: .6rem; text-decoration: none; color: var(--gold1); }
 .brand .crown { width: 42px; height: 30px; filter: drop-shadow(0 0 10px rgba(255, 210, 63, .6)); }
@@ -457,7 +458,7 @@ table.admin tr.hidden-row td { opacity: .55; }
 #toast.err { background: linear-gradient(180deg, #ffd0d8, #ff5a74); color: #fff; text-shadow: 0 2px 0 var(--ink); }
 
 @media (max-width: 640px) {
-  .topbar { flex-direction: column; gap: .4rem; position: relative; }
+  .topbar { flex-direction: column; gap: .4rem; position: sticky; }
   .brand-text { font-size: 1.1rem; }
   .nav a { padding: .35rem .7rem; font-size: 1rem; }
   .sign .hat { width: 54px; right: -16px; top: -22px; }
