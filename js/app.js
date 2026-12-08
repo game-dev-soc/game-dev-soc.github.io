@@ -67,10 +67,10 @@ function coins(n = 3) {
 }
 
 // ------------------------------------------------------------ router
-const routes = { '': home, register, submit, arcade, play, admin };
-let countdownTimer;
+const routes = { '': home, register, submit, arcade, play, board, admin };
+let countdownTimer, boardTimer;
 function route() {
-  clearInterval(countdownTimer);
+  clearInterval(countdownTimer); clearInterval(boardTimer);
   const [name, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
   const fn = routes[name] || home;
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === (name || 'home') || (name === 'play' && a.dataset.nav === 'arcade')));
@@ -79,6 +79,9 @@ function route() {
   app.focus({ preventScroll: true });
 }
 addEventListener('hashchange', route);
+
+// add the Board link to the top bar (kept here so index.html never needs editing)
+if (!document.querySelector('.nav a[data-nav="board"]')) document.querySelector('.nav').insertAdjacentHTML('beforeend', '<a href="#/board" data-nav="board">Board</a>');
 
 // footer
 $('#footer-email').textContent = EV.email || '';
@@ -664,6 +667,104 @@ async function play(id) {
   };
 }
 
+
+// ------------------------------------------------------------ MESSAGE BOARD
+const hue = (str) => { let h = 0; for (const ch of String(str)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % 360; };
+function ago(ts) {
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (s < 45) return 'just now';
+  if (s < 3600) return Math.round(s / 60) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  if (s < 7 * 86400) return Math.round(s / 86400) + ' d ago';
+  return new Date(ts).toLocaleDateString();
+}
+function msgHTML(m, myId, adminMode = false) {
+  const mine = !adminMode && myId && m.tid === myId;
+  const badge = m.org ? `<span class="team-badge org">★ Organisers</span>` : `<span class="team-badge" style="--h:${hue(m.tid || m.team)}">${esc(m.team)}</span>`;
+  const tools = adminMode
+    ? `<span class="spacer"></span><button class="link-btn" data-op="${m.pinned ? 'unpin' : 'pin'}">${m.pinned ? 'Unpin' : 'Pin'}</button><button class="link-btn" data-op="${m.hidden ? 'show' : 'hide'}">${m.hidden ? 'Show' : 'Hide'}</button><button class="link-btn danger" data-op="delete">Delete</button>`
+    : (mine ? `<span class="spacer"></span><button class="link-btn" data-del>Delete</button>` : '');
+  return `<article class="post${m.org ? ' org' : ''}${m.pinned ? ' pinned' : ''}${m.hidden ? ' is-hidden' : ''}" data-id="${esc(m.id)}">
+    <header>${badge}${m.pinned ? '<span class="pin">📌 Pinned</span>' : ''}${m.hidden ? '<span class="pin">🙈 Hidden</span>' : ''}<span class="when" title="${esc(new Date(m.created).toLocaleString())}">${esc(ago(m.created))}</span>${tools}</header>
+    <div class="pre">${esc(m.body)}</div></article>`;
+}
+
+async function board() {
+  app.innerHTML = `<div class="page-title">${disp('Message board', 'pink')}<p>Chat with the other teams, ask questions and keep up with announcements from the organisers.</p></div>
+  <div class="board-wrap"><div id="composer"></div><div id="pinned"></div><div id="feed"><div class="loading"><div class="loader"></div>Loading messages…</div></div><div id="older"></div><div id="more" class="center"></div><div id="paused" class="center"></div></div>`;
+  const key = store.get(KEY_STORE);
+  let me = null, readonly = false, older = [], oldest = 0, idleSince = Date.now(), loadedOnce = false;
+  const touch = () => { idleSince = Date.now(); };
+  ['pointerdown', 'keydown', 'scroll'].forEach((ev) => addEventListener(ev, touch, { passive: true }));
+
+  const drawComposer = () => {
+    const box = $('#composer'); if (!box) return;
+    if (readonly) { box.innerHTML = '<div class="msg info">The board is read-only right now.</div>'; return; }
+    if (!me) { box.innerHTML = `<div class="panel composer"><p style="margin:0">Want to post? <a href="#/submit">Unlock your team with your team key</a> on the Submit page, then come back here. Messages are posted under your team's name.</p></div>`; return; }
+    if ($('#post')) return;
+    box.innerHTML = `<form class="panel composer" id="post">
+      <div class="row"><span class="team-badge" style="--h:${hue(me.id)}">${esc(me.name)}</span><span class="hint">You're posting as your team. Be kind — organisers can remove posts.</span></div>
+      <textarea name="body" maxlength="500" placeholder="Say hi, ask a question, share progress, look for teammates…"></textarea>
+      <div class="row"><span class="hint" id="cnt">0 / 500</span><span class="spacer"></span><button class="btn pink" type="submit">Post ➤</button></div>
+      <div id="pmsg"></div></form>`;
+    const f = $('#post'), ta = $('textarea', f);
+    ta.addEventListener('input', () => { $('#cnt').textContent = `${ta.value.length} / 500`; });
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) f.requestSubmit(); });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = ta.value.trim(); if (!body) return;
+      const btn = $('button[type=submit]', f); btn.disabled = true; $('#pmsg').innerHTML = '';
+      try { await call('board.post', { key, body }); ta.value = ''; $('#cnt').textContent = '0 / 500'; toast('Posted!'); await load(); }
+      catch (er) { $('#pmsg').innerHTML = errorBox(er); }
+      btn.disabled = false;
+    });
+  };
+
+  const wireDeletes = (root) => $$('[data-del]', root).forEach((b) => b.onclick = async () => {
+    if (!confirm('Delete this message?')) return;
+    try { await call('board.delete', { key, id: b.closest('.post').dataset.id }); toast('Deleted'); older = older.filter((m) => m.id !== b.closest('.post').dataset.id); await load(); } catch (er) { toast(er.message, true); }
+  });
+
+  const drawOlder = () => { const o = $('#older'); if (o) { o.innerHTML = older.map((m) => msgHTML(m, me && me.id)).join(''); wireDeletes(o); } };
+
+  async function load() {
+    const r = await call('board.list');
+    if (!$('#feed')) return;
+    if (r.closed) { clearInterval(boardTimer); $('#composer').innerHTML = ''; $('#feed').innerHTML = `<div class="panel empty">${disp('Board closed')}<p>The message board is switched off right now.</p></div>`; return; }
+    readonly = r.readonly; drawComposer();
+    $('#pinned').innerHTML = r.pinned.map((m) => msgHTML(m, me && me.id)).join('');
+    $('#feed').innerHTML = r.messages.length ? r.messages.map((m) => msgHTML(m, me && me.id)).join('') : (r.pinned.length ? '' : `<div class="panel empty">${disp('Nothing yet…')}<p>Be the first to say hi!</p></div>`);
+    wireDeletes($('#pinned')); wireDeletes($('#feed'));
+    if (!loadedOnce) { oldest = r.messages.length ? r.messages[r.messages.length - 1].created : 0; drawMore(r.more); loadedOnce = true; }
+  }
+  function drawMore(more) {
+    const m = $('#more'); if (!m) return;
+    m.innerHTML = more ? '<button class="btn ghost small" id="older-btn">Load older messages</button>' : '';
+    if (more) $('#older-btn').onclick = async () => {
+      try {
+        const r = await call('board.list', { before: oldest });
+        older = older.concat(r.messages);
+        if (r.messages.length) oldest = r.messages[r.messages.length - 1].created;
+        drawOlder(); drawMore(r.more);
+      } catch (er) { toast(er.message, true); }
+    };
+  }
+
+  if (key) { try { const t = await call('team', { key }); me = { id: t.team.id, name: t.team.name }; } catch { me = null; } }
+  try { await load(); } catch (e) { if ($('#feed')) $('#feed').innerHTML = errorBox(e); return; }
+
+  // Refresh every 20 s while the tab is visible and someone is active (saves free-plan requests).
+  clearInterval(boardTimer);
+  boardTimer = setInterval(async () => {
+    if (!$('#feed')) { clearInterval(boardTimer); return; }
+    const idle = Date.now() - idleSince > 10 * 60 * 1000;
+    $('#paused').innerHTML = idle ? '<button class="btn ghost small" id="resume">⏸ Auto-refresh paused — click to refresh</button>' : '';
+    if (idle) { $('#resume').onclick = () => { touch(); $('#paused').innerHTML = ''; load().catch(() => {}); }; return; }
+    if (document.hidden) return;
+    try { await load(); } catch { /* try again next tick */ }
+  }, 20000);
+}
+
 // ------------------------------------------------------------ ADMIN
 async function admin() {
   const pw = sessionStorage.getItem('gj_admin');
@@ -697,6 +798,7 @@ function renderAdmin(pw, r) {
         <div class="field"><label>Registration</label>${sel('reg', ['auto', 'open', 'closed'], s.reg)}<span class="hint">auto = open until the deadline</span></div>
         <div class="field"><label>Submissions</label>${sel('sub', ['auto', 'open', 'closed'], s.sub)}<span class="hint">now: ${r.state.subOpen ? 'OPEN' : 'CLOSED'}</span></div>
         <div class="field"><label>Arcade (public gallery)</label>${sel('gallery', ['open', 'closed'], s.gallery)}</div>
+        <div class="field"><label>Message board</label>${sel('board', ['open', 'readonly', 'closed'], s.board || 'open')}<span class="hint">readonly = people can read but not post</span></div>
       </div>
       <div class="row mt"><button class="btn small" type="submit">Save settings</button><button class="btn small ghost" type="button" id="csv">⬇ Export teams CSV</button><button class="btn small ghost" type="button" id="clean">🧹 Run cleanup</button><button class="btn small ghost" type="button" id="alo">Log out</button></div>
     </form>
@@ -707,6 +809,11 @@ function renderAdmin(pw, r) {
       ${meter('Storage used', U.storage_bytes, L.storageBytes, fmtMB)}
       ${meter('Registrations', U.registrations, L.regs)}
     </div></div>
+    <div class="panel"><h2>Message board</h2>
+      <form class="form" id="org-post"><textarea name="body" maxlength="2000" placeholder="Post an announcement as ★ Organisers…"></textarea>
+      <div class="row"><label class="check"><input type="checkbox" name="pinned"> <span>📌 Pin to the top</span></label><span class="spacer"></span><button class="btn small" type="submit">Post as Organisers</button></div></form>
+      <div id="admin-msgs" class="mt"><div class="hint">Loading messages…</div></div>
+    </div>
     <div class="panel"><h2>Teams</h2><div class="table-wrap"><table class="admin"><thead><tr><th>Team</th><th>Members</th><th>Contact</th><th>Game</th><th></th></tr></thead><tbody>
       ${r.teams.map((t) => `<tr class="${t.game && t.game.hidden ? 'hidden-row' : ''}"><td><b>${esc(t.name)}</b><div class="hint">${new Date(t.created).toLocaleString()}</div></td>
         <td>${t.members.map(esc).join('<br>')}</td>
@@ -716,10 +823,28 @@ function renderAdmin(pw, r) {
     </tbody></table></div></div>
   </div>`;
   const reload = async () => renderAdmin(pw, await call('admin.overview', { pw }));
+  const loadMsgs = async () => {
+    const box = $('#admin-msgs'); if (!box) return;
+    try {
+      const r = await call('admin.board', { pw });
+      box.innerHTML = r.messages.length ? r.messages.map((m) => msgHTML(m, null, true)).join('') : '<div class="hint">No messages yet.</div>';
+      $$('[data-op]', box).forEach((b) => b.onclick = async () => {
+        if (b.dataset.op === 'delete' && !confirm('Delete this message for good?')) return;
+        try { await call('admin.msg', { pw, id: b.closest('.post').dataset.id, op: b.dataset.op }); loadMsgs(); } catch (er) { toast(er.message, true); }
+      });
+    } catch (er) { box.innerHTML = errorBox(er); }
+  };
+  loadMsgs();
+  $('#org-post').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    if (!String(fd.get('body') || '').trim()) return;
+    try { await call('admin.post', { pw, body: fd.get('body'), pinned: !!fd.get('pinned') }); e.target.reset(); toast('Posted'); loadMsgs(); } catch (er) { toast(er.message, true); }
+  };
   $('#settings').onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    try { await call('admin.settings', { pw, reg: fd.get('reg'), sub: fd.get('sub'), gallery: fd.get('gallery') }); toast('Settings saved'); reload(); } catch (er) { toast(er.message, true); }
+    try { await call('admin.settings', { pw, reg: fd.get('reg'), sub: fd.get('sub'), gallery: fd.get('gallery'), board: fd.get('board') }); toast('Settings saved'); reload(); } catch (er) { toast(er.message, true); }
   };
   $('#alo').onclick = () => { sessionStorage.removeItem('gj_admin'); adminLogin(); };
   $('#clean').onclick = async () => { try { const x = await call('admin.cleanup', { pw }); toast(`Deleted ${x.deleted} old file parts`); reload(); } catch (er) { toast(er.message, true); } };
