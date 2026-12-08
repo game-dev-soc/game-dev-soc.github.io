@@ -68,9 +68,9 @@ function coins(n = 3) {
 
 // ------------------------------------------------------------ router
 const routes = { '': home, register, submit, arcade, play, admin };
-let countdownTimer, typeTimer;
+let countdownTimer;
 function route() {
-  clearInterval(countdownTimer); clearTimeout(typeTimer);
+  clearInterval(countdownTimer);
   const [name, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
   const fn = routes[name] || home;
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === (name || 'home') || (name === 'play' && a.dataset.nav === 'arcade')));
@@ -128,9 +128,14 @@ function home() {
         <div class="word">${esc(EV.prompt || 'KEY')} ${keySVG()}</div>
         <div class="hint">Your game must be inspired by this word. Interpret it however you like!</div>
       </div>
-      <div>
-        <div class="terminal"><div class="bar"><i></i><i></i><i></i></div><pre id="term"></pre></div>
-        <div class="center"><span class="badge-ai">🤖 AI / vibecode allowed!</span></div>
+      <div class="panel">
+        <h2>How to enter</h2>
+        <ul class="rules">
+          <li><span><b>1.</b> Sign up your team and get your key.</span></li>
+          <li><span><b>2.</b> Build a game around the prompt.</span></li>
+          <li><span><b>3.</b> Submit it before <b>${esc(EV.deadlineLabel ? EV.deadlineLabel.replace(/^.*[–-]\s*/, '') : 'the deadline')}</b>.</span></li>
+          <li><span><b>4.</b> Play everyone's games in the arcade!</span></li>
+        </ul>
       </div>
     </div>
 
@@ -141,7 +146,6 @@ function home() {
           <li><span><b>Teams of ${esc(EV.maxTeam || 5)} max</b> — solo is fine too.</span></li>
           <li><span><b>Build a game</b> inspired by the prompt: <b>${esc(EV.prompt || 'KEY')}</b>.</span></li>
           <li><span><b>Any engine!</b> Roblox, Unity, Godot, Scratch, HTML/JS, GameMaker…</span></li>
-          <li><span><b>AI tools are allowed</b> — vibe code away.</span></li>
           <li><span><b>Submit here</b> as a link (itch.io, Scratch, Roblox, website) or upload a web build / file.</span></li>
           <li><span>Web builds (HTML5 / WebGL), itch.io and Scratch games <b>play right in the browser</b>.</span></li>
         </ul>
@@ -166,20 +170,6 @@ function home() {
     cd.innerHTML = [[d, 'days'], [h, 'hrs'], [m, 'min'], [s, 'sec']].map(([v, l]) => `<div><b>${String(v).padStart(2, '0')}</b><span>${l}</span></div>`).join('');
   };
   tick(); countdownTimer = setInterval(tick, 1000);
-
-  // terminal typing
-  const lines = ['> vibe coding...', '> gen game idea...', '> building...', '> testing...', '> publish? '];
-  const term = $('#term');
-  let li = 0, ci = 0, out = '';
-  const type = () => {
-    if (!term.isConnected) return;
-    if (li >= lines.length) { term.innerHTML = esc(out) + '<span class="yn">y/n</span> <span class="cursor"></span>'; typeTimer = setTimeout(() => { li = 0; ci = 0; out = ''; type(); }, 3500); return; }
-    out += lines[li][ci++];
-    if (ci >= lines[li].length) { li++; ci = 0; if (li < lines.length) out += '\n'; }
-    term.innerHTML = esc(out) + '<span class="cursor"></span>';
-    typeTimer = setTimeout(type, ci === 0 ? 420 : 55 + Math.random() * 60);
-  };
-  type();
 
   call('info').then((i) => {
     const el = $('#stats'); if (!el) return;
