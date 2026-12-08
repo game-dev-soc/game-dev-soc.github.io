@@ -85,6 +85,25 @@ $('#footer-email').textContent = EV.email || '';
 $('#footer-email').href = 'mailto:' + (EV.email || '');
 $('#footer-meet').textContent = `Meetings: ${EV.meetings || ''} · ${EV.room || ''}`;
 
+// The jam rules, shown on the home page and again on the sign-up form.
+function rulesHTML() {
+  const prompt = esc(EV.prompt || 'KEY');
+  return `
+        <ul class="rules">
+          <li><span><b>Teams of ${esc(EV.maxTeam || 5)} max</b> — solo is fine too.</span></li>
+          <li><span><b>Build a game</b> inspired by the prompt: <b>${prompt}</b>.</span></li>
+          <li><span><b>Any engine can be used!</b> Roblox, Unity, Godot, Scratch, HTML/JS, GameMaker…</span></li>
+          <li><span><b>Submit here</b> as a link (itch.io, Scratch, Roblox, website) or upload a web build / file.</span></li>
+          <li><span>Web builds (HTML5 / WebGL), itch.io and Scratch games <b>play right in the browser</b>.</span></li>
+          <li><span>Your project <b>must be inspired by the prompt "${prompt}"</b>. We encourage creative and unique approaches to this prompt — try to think of something fun and unique!</span></li>
+        </ul>
+        <div class="msg info mt">
+          <b style="color:var(--gold1)">AI is allowed and welcomed</b>, but it <b><i>must be disclosed</i></b>.
+          There will be prizes for <b>best use of AI</b> and for <b>best no-AI project</b>.
+          Projects with significant AI usage that do not disclose it will be removed. <i>We can tell.</i>
+        </div>`;
+}
+
 // ------------------------------------------------------------ HOME
 function home() {
   const deadline = new Date(EV.deadline || '2027-01-11T23:59:00Z');
@@ -142,18 +161,7 @@ function home() {
     <div class="info-row">
       <div class="panel" style="text-align:left">
         <h2>The rules</h2>
-        <ul class="rules">
-          <li><span><b>Teams of ${esc(EV.maxTeam || 5)} max</b> — solo is fine too.</span></li>
-          <li><span><b>Build a game</b> inspired by the prompt: <b>${esc(EV.prompt || 'KEY')}</b>.</span></li>
-          <li><span><b>Any engine can be used!</b> Roblox, Unity, Godot, Scratch, HTML/JS, GameMaker…</span></li>
-          <li><span><b>Submit here</b> as a link (itch.io, Scratch, Roblox, website) or upload a web build / file.</span></li>
-          <li><span>Web builds (HTML5 / WebGL), itch.io and Scratch games <b>play right in the browser</b>.</span></li>
-        </ul>
-        <div class="msg info mt">
-          <b style="color:var(--gold1)">AI is allowed and welcomed</b>, but it <b><i>must be disclosed</i></b>.
-          There will be prizes for <b>best use of AI</b> and for <b>best no-AI project</b>.
-          Projects with significant AI usage that do not disclose it will be removed. <i>We can tell.</i>
-        </div>
+        ${rulesHTML()}
       </div>
       <div class="panel countdown-wrap">
         <div class="when">📅 Running over Christmas!</div>
@@ -226,7 +234,8 @@ function register() {
     <div class="field"><label for="ct">Other contact <span class="hint">(optional — Teams, Discord, phone…)</span></label><input id="ct" type="text" name="contact" maxlength="200" placeholder="Discord: keymaster#0001"></div>
     <div class="field"><label for="en">Engine you're planning to use</label>${engineSelect('')}</div>
     <label class="check"><input type="checkbox" name="showMembers"> <span>Show our member names next to our game in the arcade (otherwise only the team name is shown).</span></label>
-    <label class="check"><input type="checkbox" name="agree" required> <span>We agree to the jam rules: teams of ${max} max, one game per team, built for this jam.</span></label>
+    <div class="field"><span class="label">The rules</span>${rulesHTML()}</div>
+    <label class="check"><input type="checkbox" name="agree" required> <span>We have read and agree to the game jam rules above.</span></label>
     <div id="ts"></div>
     <div id="reg-msg"></div>
     <div class="row"><button class="btn big pink" type="submit">✦ Register team</button><span class="hint">🔒 Your details are encrypted before they leave this page.</span></div>
