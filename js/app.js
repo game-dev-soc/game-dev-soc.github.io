@@ -678,32 +678,60 @@ function ago(ts) {
   if (s < 7 * 86400) return Math.round(s / 86400) + ' d ago';
   return new Date(ts).toLocaleDateString();
 }
-function msgHTML(m, myId, adminMode = false) {
-  const mine = !adminMode && myId && m.tid === myId;
-  const badge = m.org ? `<span class="team-badge org">★ Organisers</span>` : `<span class="team-badge" style="--h:${hue(m.tid || m.team)}">${esc(m.team)}</span>`;
-  const tools = adminMode
-    ? `<span class="spacer"></span><button class="link-btn" data-op="${m.pinned ? 'unpin' : 'pin'}">${m.pinned ? 'Unpin' : 'Pin'}</button><button class="link-btn" data-op="${m.hidden ? 'show' : 'hide'}">${m.hidden ? 'Show' : 'Hide'}</button><button class="link-btn danger" data-op="delete">Delete</button>`
-    : (mine ? `<span class="spacer"></span><button class="link-btn" data-del>Delete</button>` : '');
-  return `<article class="post${m.org ? ' org' : ''}${m.pinned ? ' pinned' : ''}${m.hidden ? ' is-hidden' : ''}" data-id="${esc(m.id)}">
-    <header>${badge}${m.pinned ? '<span class="pin">📌 Pinned</span>' : ''}${m.hidden ? '<span class="pin">🙈 Hidden</span>' : ''}<span class="when" title="${esc(new Date(m.created).toLocaleString())}">${esc(ago(m.created))}</span>${tools}</header>
+const badgeHTML = (org, team, tid) => org ? '<span class="team-badge org">★ Organisers</span>' : `<span class="team-badge" style="--h:${hue(tid || team)}">${esc(team)}</span>`;
+function quoteHTML(r) {
+  if (!r) return '';
+  if (r.gone) return '<div class="reply-quote gone">↪ replying to a deleted message</div>';
+  return `<button type="button" class="reply-quote" data-goto="${esc(r.id)}">↪ <b>${esc(r.team)}</b> ${esc(r.snippet)}</button>`;
+}
+// opts: { myId, canReply, admin }
+function msgHTML(m, opts = {}) {
+  const mine = !opts.admin && opts.myId && m.tid === opts.myId;
+  let tools = '';
+  if (opts.canReply || opts.admin) tools += '<button class="link-btn" data-reply>↩ Reply</button>';
+  if (opts.admin) tools += `<button class="link-btn" data-op="${m.pinned ? 'unpin' : 'pin'}">${m.pinned ? 'Unpin' : 'Pin'}</button><button class="link-btn" data-op="${m.hidden ? 'show' : 'hide'}">${m.hidden ? 'Show' : 'Hide'}</button><button class="link-btn danger" data-op="delete">Delete</button>`;
+  else if (mine) tools += '<button class="link-btn danger" data-del>Delete</button>';
+  return `<article class="post${m.org ? ' org' : ''}${m.pinned ? ' pinned' : ''}${m.hidden ? ' is-hidden' : ''}" data-id="${esc(m.id)}" data-team="${esc(m.team)}" data-snip="${esc(m.body.slice(0, 140))}">
+    <header>${badgeHTML(m.org, m.team, m.tid)}${m.pinned ? '<span class="pin">📌 Pinned</span>' : ''}${m.hidden ? '<span class="pin">🙈 Hidden</span>' : ''}<span class="post-time" title="${esc(new Date(m.created).toLocaleString())}">${esc(ago(m.created))}</span>${tools ? `<span class="spacer"></span>${tools}` : ''}</header>
+    ${quoteHTML(m.reply)}
     <div class="pre">${esc(m.body)}</div></article>`;
+}
+// Jump to the original message when a reply quote is clicked.
+function wireQuotes(root) {
+  $$('[data-goto]', root).forEach((q) => q.onclick = () => {
+    const el = document.querySelector(`.post[data-id="${CSS.escape(q.dataset.goto)}"]`);
+    if (!el) { toast('That message is further back — load older messages to see it.'); return; }
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  });
+}
+// "Replying to …" bar shown above a text box.
+function replyBarHTML(r) {
+  return r ? `<div class="replying"><span>↩ Replying to <b>${esc(r.team)}</b>: <span class="muted">${esc(r.snip)}</span></span><button type="button" class="link-btn" data-cancel-reply>✕ Cancel</button></div>` : '';
 }
 
 async function board() {
   app.innerHTML = `<div class="page-title">${disp('Message board', 'pink')}<p>Chat with the other teams, ask questions and keep up with announcements from the organisers.</p></div>
-  <div class="board-wrap"><div id="composer"></div><div id="pinned"></div><div id="feed"><div class="loading"><div class="loader"></div>Loading messages…</div></div><div id="older"></div><div id="more" class="center"></div><div id="paused" class="center"></div></div>`;
+  <div class="board-wrap"><div id="composer"></div><div id="pinned" class="post-list"></div><div id="feed" class="post-list"><div class="loading"><div class="loader"></div>Loading messages…</div></div><div id="older" class="post-list"></div><div id="more" class="center"></div><div id="paused" class="center"></div></div>`;
   const key = store.get(KEY_STORE);
-  let me = null, readonly = false, older = [], oldest = 0, idleSince = Date.now(), loadedOnce = false;
+  let me = null, readonly = false, older = [], oldest = 0, idleSince = Date.now(), loadedOnce = false, replyTo = null;
   const touch = () => { idleSince = Date.now(); };
   ['pointerdown', 'keydown', 'scroll'].forEach((ev) => addEventListener(ev, touch, { passive: true }));
+  const opts = () => ({ myId: me && me.id, canReply: !!me && !readonly });
 
+  const drawReplyBar = () => {
+    const bar = $('#reply-bar'); if (!bar) return;
+    bar.innerHTML = replyBarHTML(replyTo);
+    const c = $('[data-cancel-reply]', bar); if (c) c.onclick = () => { replyTo = null; drawReplyBar(); };
+  };
   const drawComposer = () => {
     const box = $('#composer'); if (!box) return;
     if (readonly) { box.innerHTML = '<div class="msg info">The board is read-only right now.</div>'; return; }
     if (!me) { box.innerHTML = `<div class="panel composer"><p style="margin:0">Want to post? <a href="#/submit">Unlock your team with your team key</a> on the Submit page, then come back here. Messages are posted under your team's name.</p></div>`; return; }
     if ($('#post')) return;
     box.innerHTML = `<form class="panel composer" id="post">
-      <div class="row"><span class="team-badge" style="--h:${hue(me.id)}">${esc(me.name)}</span><span class="hint">You're posting as your team. Be kind — organisers can remove posts.</span></div>
+      <div class="row">${badgeHTML(false, me.name, me.id)}<span class="hint">You're posting as your team. Be kind — organisers can remove posts.</span></div>
+      <div id="reply-bar"></div>
       <textarea name="body" maxlength="500" placeholder="Say hi, ask a question, share progress, look for teammates…"></textarea>
       <div class="row"><span class="hint" id="cnt">0 / 500</span><span class="spacer"></span><button class="btn pink" type="submit">Post ➤</button></div>
       <div id="pmsg"></div></form>`;
@@ -714,27 +742,40 @@ async function board() {
       e.preventDefault();
       const body = ta.value.trim(); if (!body) return;
       const btn = $('button[type=submit]', f); btn.disabled = true; $('#pmsg').innerHTML = '';
-      try { await call('board.post', { key, body }); ta.value = ''; $('#cnt').textContent = '0 / 500'; toast('Posted!'); await load(); }
-      catch (er) { $('#pmsg').innerHTML = errorBox(er); }
+      try {
+        await call('board.post', { key, body, replyTo: replyTo ? replyTo.id : undefined });
+        ta.value = ''; $('#cnt').textContent = '0 / 500'; replyTo = null; drawReplyBar(); toast('Posted!'); await load();
+      } catch (er) { $('#pmsg').innerHTML = errorBox(er); }
       btn.disabled = false;
     });
   };
 
-  const wireDeletes = (root) => $$('[data-del]', root).forEach((b) => b.onclick = async () => {
-    if (!confirm('Delete this message?')) return;
-    try { await call('board.delete', { key, id: b.closest('.post').dataset.id }); toast('Deleted'); older = older.filter((m) => m.id !== b.closest('.post').dataset.id); await load(); } catch (er) { toast(er.message, true); }
-  });
-
-  const drawOlder = () => { const o = $('#older'); if (o) { o.innerHTML = older.map((m) => msgHTML(m, me && me.id)).join(''); wireDeletes(o); } };
+  const wirePosts = (root) => {
+    if (!root) return;
+    wireQuotes(root);
+    $$('[data-reply]', root).forEach((b) => b.onclick = () => {
+      const p = b.closest('.post');
+      replyTo = { id: p.dataset.id, team: p.dataset.team, snip: p.dataset.snip };
+      drawReplyBar();
+      $('#composer').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => $('#post textarea') && $('#post textarea').focus(), 350);
+    });
+    $$('[data-del]', root).forEach((b) => b.onclick = async () => {
+      if (!confirm('Delete this message?')) return;
+      const id = b.closest('.post').dataset.id;
+      try { await call('board.delete', { key, id }); toast('Deleted'); older = older.filter((m) => m.id !== id); drawOlder(); await load(); } catch (er) { toast(er.message, true); }
+    });
+  };
+  const drawOlder = () => { const o = $('#older'); if (o) { o.innerHTML = older.map((m) => msgHTML(m, opts())).join(''); wirePosts(o); } };
 
   async function load() {
     const r = await call('board.list');
     if (!$('#feed')) return;
     if (r.closed) { clearInterval(boardTimer); $('#composer').innerHTML = ''; $('#feed').innerHTML = `<div class="panel empty">${disp('Board closed')}<p>The message board is switched off right now.</p></div>`; return; }
     readonly = r.readonly; drawComposer();
-    $('#pinned').innerHTML = r.pinned.map((m) => msgHTML(m, me && me.id)).join('');
-    $('#feed').innerHTML = r.messages.length ? r.messages.map((m) => msgHTML(m, me && me.id)).join('') : (r.pinned.length ? '' : `<div class="panel empty">${disp('Nothing yet…')}<p>Be the first to say hi!</p></div>`);
-    wireDeletes($('#pinned')); wireDeletes($('#feed'));
+    $('#pinned').innerHTML = r.pinned.map((m) => msgHTML(m, opts())).join('');
+    $('#feed').innerHTML = r.messages.length ? r.messages.map((m) => msgHTML(m, opts())).join('') : (r.pinned.length ? '' : `<div class="panel empty">${disp('Nothing yet…')}<p>Be the first to say hi!</p></div>`);
+    wirePosts($('#pinned')); wirePosts($('#feed'));
     if (!loadedOnce) { oldest = r.messages.length ? r.messages[r.messages.length - 1].created : 0; drawMore(r.more); loadedOnce = true; }
   }
   function drawMore(more) {
@@ -810,7 +851,7 @@ function renderAdmin(pw, r) {
       ${meter('Registrations', U.registrations, L.regs)}
     </div></div>
     <div class="panel"><h2>Message board</h2>
-      <form class="form" id="org-post"><textarea name="body" maxlength="2000" placeholder="Post an announcement as ★ Organisers…"></textarea>
+      <form class="form" id="org-post"><div id="org-reply-bar"></div><textarea name="body" maxlength="2000" placeholder="Post an announcement as ★ Organisers…"></textarea>
       <div class="row"><label class="check"><input type="checkbox" name="pinned"> <span>📌 Pin to the top</span></label><span class="spacer"></span><button class="btn small" type="submit">Post as Organisers</button></div></form>
       <div id="admin-msgs" class="mt"><div class="hint">Loading messages…</div></div>
     </div>
@@ -823,11 +864,25 @@ function renderAdmin(pw, r) {
     </tbody></table></div></div>
   </div>`;
   const reload = async () => renderAdmin(pw, await call('admin.overview', { pw }));
+  let orgReply = null;
+  const drawOrgReply = () => {
+    const bar = $('#org-reply-bar'); if (!bar) return;
+    bar.innerHTML = replyBarHTML(orgReply);
+    const c = $('[data-cancel-reply]', bar); if (c) c.onclick = () => { orgReply = null; drawOrgReply(); };
+  };
   const loadMsgs = async () => {
     const box = $('#admin-msgs'); if (!box) return;
     try {
       const r = await call('admin.board', { pw });
-      box.innerHTML = r.messages.length ? r.messages.map((m) => msgHTML(m, null, true)).join('') : '<div class="hint">No messages yet.</div>';
+      box.innerHTML = r.messages.length ? r.messages.map((m) => msgHTML(m, { admin: true })).join('') : '<div class="hint">No messages yet.</div>';
+      wireQuotes(box);
+      $$('[data-reply]', box).forEach((b) => b.onclick = () => {
+        const p = b.closest('.post');
+        orgReply = { id: p.dataset.id, team: p.dataset.team, snip: p.dataset.snip };
+        drawOrgReply();
+        $('#org-post').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        $('#org-post textarea').focus();
+      });
       $$('[data-op]', box).forEach((b) => b.onclick = async () => {
         if (b.dataset.op === 'delete' && !confirm('Delete this message for good?')) return;
         try { await call('admin.msg', { pw, id: b.closest('.post').dataset.id, op: b.dataset.op }); loadMsgs(); } catch (er) { toast(er.message, true); }
@@ -839,7 +894,7 @@ function renderAdmin(pw, r) {
     e.preventDefault();
     const fd = new FormData(e.target);
     if (!String(fd.get('body') || '').trim()) return;
-    try { await call('admin.post', { pw, body: fd.get('body'), pinned: !!fd.get('pinned') }); e.target.reset(); toast('Posted'); loadMsgs(); } catch (er) { toast(er.message, true); }
+    try { await call('admin.post', { pw, body: fd.get('body'), pinned: !!fd.get('pinned'), replyTo: orgReply ? orgReply.id : undefined }); e.target.reset(); orgReply = null; drawOrgReply(); toast('Posted'); loadMsgs(); } catch (er) { toast(er.message, true); }
   };
   $('#settings').onsubmit = async (e) => {
     e.preventDefault();
