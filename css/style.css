@@ -91,8 +91,7 @@ a:hover { color: #fff; }
   border-bottom: 2px solid rgba(255, 43, 214, .35);
   box-shadow: 0 6px 30px rgba(138, 43, 255, .25);
   backdrop-filter: blur(8px);
-  position: sticky; top: 0; 
-  z-index: 100;
+  position: sticky; top: 0; z-index: 30;
 }
 .brand { display: flex; align-items: center; gap: .6rem; text-decoration: none; color: var(--gold1); }
 .brand .crown { width: 42px; height: 30px; filter: drop-shadow(0 0 10px rgba(255, 210, 63, .6)); }
@@ -466,6 +465,17 @@ table.admin tr.hidden-row td { opacity: .55; }
 .link-btn { font: inherit; font-size: .85rem; color: var(--cyan); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .link-btn:hover { color: #fff; }
 .link-btn.danger { color: #ff7a8f; }
+.replies { margin-top: .8rem; padding: .2rem 0 .1rem 1rem; border-left: 3px solid rgba(255, 43, 214, .45); display: grid; gap: .75rem; }
+.reply-count { font-size: .82rem; font-weight: 700; color: var(--muted); }
+.reply { min-width: 0; }
+.reply-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .2rem; }
+.reply .team-badge { font-size: .85rem; padding: .05rem .5rem; border-radius: 7px; box-shadow: 0 1px 0 var(--ink); }
+.reply .pre { font-size: .97rem; }
+.reply-to { font-size: .82rem; font-weight: 700; color: var(--pink); }
+.more-replies { justify-self: start; font: inherit; font-size: .88rem; font-weight: 700; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; }
+.more-replies:hover { color: #fff; }
+.reply-form { display: grid; gap: .5rem; margin-top: .8rem; padding: .8rem; border-radius: 12px; background: rgba(8, 0, 26, .5); border: 2px solid rgba(255, 43, 214, .45); }
+.reply-form textarea { min-height: 70px; }
 #admin-msgs { display: grid; gap: .6rem; max-height: 560px; overflow-y: auto; padding-right: .3rem; }
 
 /* ---------------- misc ---------------- */
