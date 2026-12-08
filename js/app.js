@@ -705,25 +705,49 @@ function wireQuotes(root) {
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   });
 }
-// "Replying to …" bar shown above a text box.
+// "Replying to …" bar shown above a text box (admin page).
 function replyBarHTML(r) {
   return r ? `<div class="replying"><span>↩ Replying to <b>${esc(r.team)}</b>: <span class="muted">${esc(r.snip)}</span></span><button type="button" class="link-btn" data-cancel-reply>✕ Cancel</button></div>` : '';
+}
+
+// One reply inside a thread, TikTok-style.
+function replyItemHTML(r, root, o) {
+  const mine = o.myId && r.tid === o.myId;
+  const to = r.reply && !r.reply.gone && r.reply.id !== root.id ? `<span class="reply-to">▸ ${esc(r.reply.team)}</span>` : '';
+  return `<div class="reply" data-id="${esc(r.id)}" data-team="${esc(r.team)}">
+    <div class="reply-head">${badgeHTML(r.org, r.team, r.tid)}${to}<span class="post-time" title="${esc(new Date(r.created).toLocaleString())}">${esc(ago(r.created))}</span><span class="spacer"></span>${o.canReply ? '<button class="link-btn" data-reply>Reply</button>' : ''}${mine ? '<button class="link-btn danger" data-del>Delete</button>' : ''}</div>
+    <div class="pre">${esc(r.body)}</div></div>`;
+}
+
+// A top-level message with its replies underneath in the same card.
+function threadHTML(m, o) {
+  const reps = m.replies || [];
+  const open = o.expanded.has(m.id);
+  const shown = open || reps.length <= 3 ? reps : reps.slice(0, 2);
+  const left = reps.length - shown.length;
+  const mine = o.myId && m.tid === o.myId;
+  let foot = '';
+  if (left) foot = `<button type="button" class="more-replies" data-expand>── View ${left} more repl${left === 1 ? 'y' : 'ies'}</button>`;
+  else if (open && reps.length > 3) foot = '<button type="button" class="more-replies" data-collapse>── Hide replies</button>';
+  return `<article class="post${m.org ? ' org' : ''}${m.pinned ? ' pinned' : ''}" data-id="${esc(m.id)}" data-team="${esc(m.team)}">
+    <header>${badgeHTML(m.org, m.team, m.tid)}${m.pinned ? '<span class="pin">📌 Pinned</span>' : ''}<span class="post-time" title="${esc(new Date(m.created).toLocaleString())}">${esc(ago(m.created))}</span><span class="spacer"></span>${o.canReply ? '<button class="link-btn" data-reply>↩ Reply</button>' : ''}${mine ? '<button class="link-btn danger" data-del>Delete</button>' : ''}</header>
+    <div class="pre">${esc(m.body)}</div>
+    ${reps.length ? `<div class="replies"><div class="reply-count">💬 ${reps.length} repl${reps.length === 1 ? 'y' : 'ies'}</div>${shown.map((r) => replyItemHTML(r, m, o)).join('')}${foot}</div>` : ''}
+    <div class="reply-slot"></div>
+  </article>`;
 }
 
 async function board() {
   app.innerHTML = `<div class="page-title">${disp('Message board', 'pink')}<p>Chat with the other teams, ask questions and keep up with announcements from the organisers.</p></div>
   <div class="board-wrap"><div id="composer"></div><div id="pinned" class="post-list"></div><div id="feed" class="post-list"><div class="loading"><div class="loader"></div>Loading messages…</div></div><div id="older" class="post-list"></div><div id="more" class="center"></div><div id="paused" class="center"></div></div>`;
   const key = store.get(KEY_STORE);
-  let me = null, readonly = false, older = [], oldest = 0, idleSince = Date.now(), loadedOnce = false, replyTo = null;
+  let me = null, readonly = false, older = [], oldest = 0, idleSince = Date.now(), loadedOnce = false, latest = null;
+  const expanded = new Set();
   const touch = () => { idleSince = Date.now(); };
   ['pointerdown', 'keydown', 'scroll'].forEach((ev) => addEventListener(ev, touch, { passive: true }));
-  const opts = () => ({ myId: me && me.id, canReply: !!me && !readonly });
+  const opts = () => ({ myId: me && me.id, canReply: !!me && !readonly, expanded });
+  const replyOpen = () => !!document.querySelector('.reply-form');
 
-  const drawReplyBar = () => {
-    const bar = $('#reply-bar'); if (!bar) return;
-    bar.innerHTML = replyBarHTML(replyTo);
-    const c = $('[data-cancel-reply]', bar); if (c) c.onclick = () => { replyTo = null; drawReplyBar(); };
-  };
   const drawComposer = () => {
     const box = $('#composer'); if (!box) return;
     if (readonly) { box.innerHTML = '<div class="msg info">The board is read-only right now.</div>'; return; }
@@ -731,8 +755,7 @@ async function board() {
     if ($('#post')) return;
     box.innerHTML = `<form class="panel composer" id="post">
       <div class="row">${badgeHTML(false, me.name, me.id)}<span class="hint">You're posting as your team. Be kind — organisers can remove posts.</span></div>
-      <div id="reply-bar"></div>
-      <textarea name="body" maxlength="500" placeholder="Say hi, ask a question, share progress, look for teammates…"></textarea>
+      <textarea name="body" maxlength="500" placeholder="Start a new conversation: say hi, ask a question, look for teammates…"></textarea>
       <div class="row"><span class="hint" id="cnt">0 / 500</span><span class="spacer"></span><button class="btn pink" type="submit">Post ➤</button></div>
       <div id="pmsg"></div></form>`;
     const f = $('#post'), ta = $('textarea', f);
@@ -742,41 +765,67 @@ async function board() {
       e.preventDefault();
       const body = ta.value.trim(); if (!body) return;
       const btn = $('button[type=submit]', f); btn.disabled = true; $('#pmsg').innerHTML = '';
-      try {
-        await call('board.post', { key, body, replyTo: replyTo ? replyTo.id : undefined });
-        ta.value = ''; $('#cnt').textContent = '0 / 500'; replyTo = null; drawReplyBar(); toast('Posted!'); await load();
-      } catch (er) { $('#pmsg').innerHTML = errorBox(er); }
+      try { await call('board.post', { key, body }); ta.value = ''; $('#cnt').textContent = '0 / 500'; toast('Posted!'); await load(true); }
+      catch (er) { $('#pmsg').innerHTML = errorBox(er); }
       btn.disabled = false;
+    });
+  };
+
+  // Inline reply box that opens inside the thread's card.
+  const openReply = (post, target) => {
+    $$('.reply-form').forEach((f) => f.remove());
+    const slot = $('.reply-slot', post);
+    slot.innerHTML = `<form class="reply-form">
+      <div class="hint">Replying to <b>${esc(target.dataset.team)}</b></div>
+      <textarea maxlength="500" placeholder="Write a reply…"></textarea>
+      <div class="row"><span class="spacer"></span><button type="button" class="btn ghost small" data-cancel>Cancel</button><button type="submit" class="btn pink small">Reply ➤</button></div>
+      <div class="rmsg"></div></form>`;
+    const f = $('.reply-form', slot), ta = $('textarea', f);
+    ta.focus();
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) f.requestSubmit(); if (e.key === 'Escape') f.remove(); });
+    $('[data-cancel]', f).onclick = () => f.remove();
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = ta.value.trim(); if (!body) return;
+      const btn = $('button[type=submit]', f); btn.disabled = true;
+      try {
+        await call('board.post', { key, body, replyTo: target.dataset.id });
+        expanded.add(post.dataset.id); f.remove(); toast('Replied!');
+        older = []; await load(true); // refetch so the new reply shows in its thread
+      } catch (er) { $('.rmsg', f).innerHTML = errorBox(er); btn.disabled = false; }
     });
   };
 
   const wirePosts = (root) => {
     if (!root) return;
-    wireQuotes(root);
-    $$('[data-reply]', root).forEach((b) => b.onclick = () => {
-      const p = b.closest('.post');
-      replyTo = { id: p.dataset.id, team: p.dataset.team, snip: p.dataset.snip };
-      drawReplyBar();
-      $('#composer').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      setTimeout(() => $('#post textarea') && $('#post textarea').focus(), 350);
+    $$('.post', root).forEach((post) => {
+      $$('[data-reply]', post).forEach((b) => b.onclick = () => openReply(post, b.closest('.reply') || post));
+      const ex = $('[data-expand]', post); if (ex) ex.onclick = () => { expanded.add(post.dataset.id); redraw(); };
+      const co = $('[data-collapse]', post); if (co) co.onclick = () => { expanded.delete(post.dataset.id); redraw(); };
     });
     $$('[data-del]', root).forEach((b) => b.onclick = async () => {
-      if (!confirm('Delete this message?')) return;
-      const id = b.closest('.post').dataset.id;
-      try { await call('board.delete', { key, id }); toast('Deleted'); older = older.filter((m) => m.id !== id); drawOlder(); await load(); } catch (er) { toast(er.message, true); }
+      const item = b.closest('.reply') || b.closest('.post');
+      if (!confirm(item.classList.contains('post') ? 'Delete this message and its replies?' : 'Delete this reply?')) return;
+      try { await call('board.delete', { key, id: item.dataset.id }); toast('Deleted'); older = older.filter((m) => m.id !== item.dataset.id); await load(true); } catch (er) { toast(er.message, true); }
     });
   };
-  const drawOlder = () => { const o = $('#older'); if (o) { o.innerHTML = older.map((m) => msgHTML(m, opts())).join(''); wirePosts(o); } };
 
-  async function load() {
+  function redraw() {
+    if (!latest || !$('#feed')) return;
+    $('#pinned').innerHTML = latest.pinned.map((m) => threadHTML(m, opts())).join('');
+    $('#feed').innerHTML = latest.messages.length ? latest.messages.map((m) => threadHTML(m, opts())).join('') : (latest.pinned.length ? '' : `<div class="panel empty">${disp('Nothing yet…')}<p>Be the first to say hi!</p></div>`);
+    $('#older').innerHTML = older.map((m) => threadHTML(m, opts())).join('');
+    wirePosts($('#pinned')); wirePosts($('#feed')); wirePosts($('#older'));
+  }
+
+  async function load(force = false) {
+    if (!force && replyOpen()) return; // don't wipe a half-written reply
     const r = await call('board.list');
     if (!$('#feed')) return;
     if (r.closed) { clearInterval(boardTimer); $('#composer').innerHTML = ''; $('#feed').innerHTML = `<div class="panel empty">${disp('Board closed')}<p>The message board is switched off right now.</p></div>`; return; }
     readonly = r.readonly; drawComposer();
-    $('#pinned').innerHTML = r.pinned.map((m) => msgHTML(m, opts())).join('');
-    $('#feed').innerHTML = r.messages.length ? r.messages.map((m) => msgHTML(m, opts())).join('') : (r.pinned.length ? '' : `<div class="panel empty">${disp('Nothing yet…')}<p>Be the first to say hi!</p></div>`);
-    wirePosts($('#pinned')); wirePosts($('#feed'));
-    if (!loadedOnce) { oldest = r.messages.length ? r.messages[r.messages.length - 1].created : 0; drawMore(r.more); loadedOnce = true; }
+    latest = r; redraw();
+    if (!loadedOnce || force) { oldest = r.messages.length ? r.messages[r.messages.length - 1].created : 0; drawMore(r.more); loadedOnce = true; }
   }
   function drawMore(more) {
     const m = $('#more'); if (!m) return;
@@ -786,13 +835,13 @@ async function board() {
         const r = await call('board.list', { before: oldest });
         older = older.concat(r.messages);
         if (r.messages.length) oldest = r.messages[r.messages.length - 1].created;
-        drawOlder(); drawMore(r.more);
+        redraw(); drawMore(r.more);
       } catch (er) { toast(er.message, true); }
     };
   }
 
   if (key) { try { const t = await call('team', { key }); me = { id: t.team.id, name: t.team.name }; } catch { me = null; } }
-  try { await load(); } catch (e) { if ($('#feed')) $('#feed').innerHTML = errorBox(e); return; }
+  try { await load(true); } catch (e) { if ($('#feed')) $('#feed').innerHTML = errorBox(e); return; }
 
   // Refresh every 20 s while the tab is visible and someone is active (saves free-plan requests).
   clearInterval(boardTimer);
